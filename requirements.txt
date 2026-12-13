@@ -6,3 +6,4 @@ torch
 streamlit
 joblib
 jupyter
+ortools
