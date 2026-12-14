@@ -14,12 +14,10 @@ PROJECT_ROOT = SRC_DIR.parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from load_data import check_plant, model_path, plant_argument
 from preprocessing import preprocess_data  # noqa: E402
 
 MODELS_DIR = PROJECT_ROOT / "models"
-LSTM_MODEL_PATH = MODELS_DIR / "lstm_model.pth"
-LSTM_SCALERS_PATH = MODELS_DIR / "lstm_scalers.joblib"
-
 LSTM_FEATURES = [
     "AC_POWER",
     "IRRADIATION",
@@ -111,13 +109,16 @@ def build_lstm_windows(
     )
 
 
-def train_lstm(clean_df: pd.DataFrame | None = None, epochs: int = 80):
+def train_lstm(clean_df: pd.DataFrame | None = None, epochs: int = 80, *, plant: int = 1):
     """Train Direct 24-hour SolarLSTM with leakage-safe splits and save artifacts."""
     np.random.seed(42)
     torch.manual_seed(42)
 
     if clean_df is None:
-        clean_df = preprocess_data()
+        clean_df = preprocess_data(plant)
+    check_plant(plant, clean_df)
+    lstm_model_path = model_path(plant, "lstm_model.pth")
+    lstm_scalers_path = model_path(plant, "lstm_scalers.joblib")
 
     X_all, y_all, meta_df = build_lstm_windows(clean_df, WINDOW_SIZE, HORIZON)
 
@@ -200,12 +201,14 @@ def train_lstm(clean_df: pd.DataFrame | None = None, epochs: int = 80):
                 f"Epoch {epoch:02d} | Train MSE: {np.mean(batch_losses):.4f} | Val MSE: {val_loss:.4f}"
             )
 
+    if best_state is None:
+        raise RuntimeError("No valid validation checkpoint. Check epochs and training data.")
     model.load_state_dict(best_state)
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     torch.save(
         {"model_state_dict": model.state_dict(), "model_config": model_config},
-        LSTM_MODEL_PATH,
+        lstm_model_path,
     )
     joblib.dump(
         {
@@ -215,18 +218,19 @@ def train_lstm(clean_df: pd.DataFrame | None = None, epochs: int = 80):
             "window_size": WINDOW_SIZE,
             "horizon": HORIZON,
             "split_time": SPLIT_TIME,
+            "plant": plant,
         },
-        LSTM_SCALERS_PATH,
+        lstm_scalers_path,
     )
 
     print("\n========== LSTM TRAINING ==========")
     print(f"Sub-train windows: {len(X_subtrain_raw)} | Val windows: {len(X_val_raw)} | Test windows: {test_mask.sum()}")
     print(f"Best Val MSE (scaled): {best_val_loss:.4f}")
-    print(f"Saved model to:   {LSTM_MODEL_PATH}")
-    print(f"Saved scalers to: {LSTM_SCALERS_PATH}")
+    print(f"Saved model to:   {lstm_model_path}")
+    print(f"Saved scalers to: {lstm_scalers_path}")
 
     return model
 
 
 if __name__ == "__main__":
-    train_lstm()
+    train_lstm(plant=plant_argument())

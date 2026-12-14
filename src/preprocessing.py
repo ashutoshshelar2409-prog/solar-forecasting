@@ -1,6 +1,10 @@
 
 import pandas as pd
-from load_data import load_all_data
+
+if __package__:
+    from src.load_data import load_all_data, plant_argument
+else:
+    from load_data import load_all_data, plant_argument
 
 
 # ============================================================
@@ -232,10 +236,10 @@ def clean_hourly_data(hourly_df):
 # 7. COMPLETE PREPROCESSING PIPELINE
 # ============================================================
 
-def preprocess_data():
+def preprocess_data(plant: int = 1):
 
     # Load original CSV files
-    generation_df, weather_df = load_all_data()
+    generation_df, weather_df = load_all_data(plant)
 
     # Aggregate inverter-level generation
     generation_grouped = aggregate_generation(generation_df)
@@ -257,6 +261,7 @@ def preprocess_data():
 
     # Remove incomplete hours
     clean_df = clean_hourly_data(hourly_df)
+    clean_df.attrs["plant"] = plant
 
     return clean_df
 
@@ -267,7 +272,7 @@ def preprocess_data():
 
 if __name__ == "__main__":
 
-    clean_df = preprocess_data()
+    clean_df = preprocess_data(plant_argument())
 
     print("\nPreprocessing pipeline completed successfully.")
 

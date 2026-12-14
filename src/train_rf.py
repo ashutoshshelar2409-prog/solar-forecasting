@@ -13,11 +13,10 @@ PROJECT_ROOT = SRC_DIR.parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from load_data import check_plant, model_path, plant_argument
 from preprocessing import preprocess_data  # noqa: E402
 
 MODELS_DIR = PROJECT_ROOT / "models"
-RF_MODEL_PATH = MODELS_DIR / "rf_model.joblib"
-
 RF_FEATURES = [
     "HOUR_SIN",
     "HOUR_COS",
@@ -49,10 +48,12 @@ def build_rf_dataset(df: pd.DataFrame) -> pd.DataFrame:
     return model_df.dropna(subset=["AC_POWER_LAG_24H"]).reset_index(drop=True)
 
 
-def train_random_forest(clean_df: pd.DataFrame | None = None):
+def train_random_forest(clean_df: pd.DataFrame | None = None, *, plant: int = 1):
     """Train RandomForestRegressor chronologically and save artifact to models/."""
     if clean_df is None:
-        clean_df = preprocess_data()
+        clean_df = preprocess_data(plant)
+    check_plant(plant, clean_df)
+    rf_model_path = model_path(plant, "rf_model.joblib")
 
     rf_df = build_rf_dataset(clean_df)
     X = rf_df[RF_FEATURES]
@@ -81,7 +82,7 @@ def train_random_forest(clean_df: pd.DataFrame | None = None):
     r2 = r2_score(y_test, y_pred)
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(rf_model, RF_MODEL_PATH)
+    joblib.dump(rf_model, rf_model_path)
 
     print("\n========== RANDOM FOREST TRAINING ==========")
     print(f"Train shape: {X_train.shape} | {train_dates.min()} to {train_dates.max()}")
@@ -89,10 +90,10 @@ def train_random_forest(clean_df: pd.DataFrame | None = None):
     print(f"Test MAE:  {mae:.2f}")
     print(f"Test RMSE: {rmse:.2f}")
     print(f"Test R2:   {r2:.4f}")
-    print(f"Saved model to: {RF_MODEL_PATH}")
+    print(f"Saved model to: {rf_model_path}")
 
     return rf_model
 
 
 if __name__ == "__main__":
-    train_random_forest()
+    train_random_forest(plant=plant_argument())

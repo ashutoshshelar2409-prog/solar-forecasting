@@ -11,6 +11,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from predict import predict_lstm_next_24h  # noqa: E402
+from load_data import plant_argument
 from preprocessing import preprocess_data  # noqa: E402
 
 
@@ -61,8 +62,10 @@ def schedule_appliances(
     Simultaneous operation is allowed; objective minimizes total grid shortfall
     (maximizing solar self-consumption).
     """
-    if forecast_df.empty:
-        raise ValueError("forecast_df must not be empty.")
+    if len(forecast_df) != 24 or not pd.to_datetime(
+        forecast_df["DATE_TIME"]
+    ).sort_values().diff().dropna().eq(pd.Timedelta(hours=1)).all():
+        raise ValueError("Expected one plant's 24 consecutive forecast hours.")
     if not appliances:
         raise ValueError("appliances list must not be empty.")
 
@@ -192,10 +195,11 @@ def schedule_appliances(
 
 
 if __name__ == "__main__":
-    clean_df = preprocess_data()
-    forecast_df = predict_lstm_next_24h(clean_df)
+    plant = plant_argument()
+    clean_df = preprocess_data(plant)
+    forecast_df = predict_lstm_next_24h(clean_df, plant=plant)
 
-    # Example appliances in native Plant 1 AC_POWER units (peak forecast ~20,049)
+    # Example appliances in the selected plant's native AC_POWER units
     sample_appliances = [
         Appliance(name="Water Pump", power=4000, duration_hours=2, deadline_hour=15),
         Appliance(name="EV Charger", power=7000, duration_hours=3),

@@ -11,8 +11,29 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATASET_DIR = PROJECT_ROOT / "dataset"
 
-GENERATION_FILE = DATASET_DIR / "Plant_1_Generation_Data.csv"
-WEATHER_FILE = DATASET_DIR / "Plant_1_Weather_Sensor_Data.csv"
+PLANT_IDS = {1: 4135001, 2: 4136001}
+
+
+def plant_argument() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--plant", type=int, choices=PLANT_IDS, default=1)
+    return parser.parse_args().plant
+
+
+def check_plant(plant: int, frame: pd.DataFrame | None = None):
+    if plant not in PLANT_IDS:
+        raise ValueError(f"Unknown plant {plant}")
+    if frame is not None and frame.attrs.get("plant") != plant:
+        raise ValueError(f"Expected data from preprocess_data({plant})")
+
+
+def model_path(plant: int, filename: str) -> Path:
+    check_plant(plant)
+    # Keep the original Plant 1 checkpoint names for compatibility.
+    prefix = "" if plant == 1 else f"plant_{plant}_"
+    return PROJECT_ROOT / "models" / (prefix + filename)
 
 
 # --------------------------------------------------
@@ -66,15 +87,17 @@ def parse_datetime(df, dataset_name, date_format):
 # 4. LOAD GENERATION DATA
 # --------------------------------------------------
 
-def load_generation_data():
+def load_generation_data(plant: int = 1):
     """Load solar power generation data from CSV."""
 
-    if not GENERATION_FILE.exists():
+    check_plant(plant)
+    path = DATASET_DIR / f"Plant_{plant}_Generation_Data.csv"
+    if not path.exists():
         raise FileNotFoundError(
-            f"Generation dataset not found: {GENERATION_FILE}"
+            f"Generation dataset not found: {path}"
         )
 
-    df = pd.read_csv(GENERATION_FILE)
+    df = pd.read_csv(path)
 
     if df.empty:
         raise ValueError("Generation dataset is empty.")
@@ -89,10 +112,13 @@ def load_generation_data():
             f"Missing columns in generation dataset: {missing_columns}"
         )
 
+    if not df["PLANT_ID"].eq(PLANT_IDS[plant]).all():
+        raise ValueError(f"Unexpected PLANT_ID in {path.name}")
+
     df = parse_datetime(
         df,
         "Generation dataset",
-        "%d-%m-%Y %H:%M",
+        "%d-%m-%Y %H:%M" if plant == 1 else "%Y-%m-%d %H:%M:%S",
     )
 
     print("Generation dataset loaded successfully.")
@@ -104,15 +130,17 @@ def load_generation_data():
 # 5. LOAD WEATHER DATA
 # --------------------------------------------------
 
-def load_weather_data():
+def load_weather_data(plant: int = 1):
     """Load solar plant weather sensor data from CSV."""
 
-    if not WEATHER_FILE.exists():
+    check_plant(plant)
+    path = DATASET_DIR / f"Plant_{plant}_Weather_Sensor_Data.csv"
+    if not path.exists():
         raise FileNotFoundError(
-            f"Weather dataset not found: {WEATHER_FILE}"
+            f"Weather dataset not found: {path}"
         )
 
-    df = pd.read_csv(WEATHER_FILE)
+    df = pd.read_csv(path)
 
     if df.empty:
         raise ValueError("Weather dataset is empty.")
@@ -126,6 +154,9 @@ def load_weather_data():
         raise ValueError(
             f"Missing columns in weather dataset: {missing_columns}"
         )
+
+    if not df["PLANT_ID"].eq(PLANT_IDS[plant]).all():
+        raise ValueError(f"Unexpected PLANT_ID in {path.name}")
 
     df = parse_datetime(
         df,
@@ -142,11 +173,11 @@ def load_weather_data():
 # 6. LOAD BOTH DATASETS
 # --------------------------------------------------
 
-def load_all_data():
+def load_all_data(plant: int = 1):
     """Load and return generation and weather datasets."""
 
-    generation_df = load_generation_data()
-    weather_df = load_weather_data()
+    generation_df = load_generation_data(plant)
+    weather_df = load_weather_data(plant)
 
     return generation_df, weather_df
 
@@ -202,6 +233,6 @@ def display_dataset_info(generation_df, weather_df):
 
 if __name__ == "__main__":
 
-    generation_df, weather_df = load_all_data()
+    generation_df, weather_df = load_all_data(plant_argument())
 
     display_dataset_info(generation_df, weather_df)

@@ -1,9 +1,10 @@
 pandas
 numpy
 matplotlib
+seaborn
 scikit-learn
 torch
-streamlit
+streamlit>=1.68
 joblib
 jupyter
 ortools

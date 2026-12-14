@@ -5,7 +5,7 @@
 **Document Type:** Project Specification + AI Agent Instructions  
 **Project:** Solar Energy Forecasting and Appliance Scheduling System  
 **Last Updated:** 14 December 2026  
-**Current Phase:** Forecasting Evaluation Complete; Preparing Appliance Scheduling  
+**Current Phase:** Independent Plant 1 and Plant 2 forecasting and scheduling
 **Primary Language:** Python  
 **Primary ML Frameworks:** Scikit-learn and PyTorch  
 
@@ -45,7 +45,7 @@ The following rules are mandatory.
 12. Never fabricate accuracy, MAE, RMSE, R², or other metrics.
 13. Clearly distinguish confirmed facts, assumptions, suggestions, and unknown information.
 14. Do not switch from PyTorch to TensorFlow.
-15. Do not implement appliance scheduling during the current forecasting phase.
+15. Keep each plant’s data, saved models, scaling and scheduler inputs separate.
 16. Do not implement authentication or user-profile functionality.
 17. Do not migrate notebook experiments into Python scripts prematurely.
 18. Do not claim code has been tested unless it has actually been executed.
@@ -62,9 +62,9 @@ The following rules are mandatory.
 
 The objective is to develop a machine learning-based solar energy forecasting system.
 
-The system will predict the expected solar power generation for the next day using historical solar generation data and legitimate forecasting inputs.
+The system predicts solar power generation for the next 24 hours using historical solar generation data and legitimate forecasting inputs.
 
-In the future, these predictions will be used to recommend suitable operating times for electrical appliances.
+The dashboard uses these predictions to recommend suitable operating times for electrical appliances.
 
 The project consists of two major components:
 
@@ -83,7 +83,7 @@ Output:
 
 ### Component 2: Appliance Scheduling
 
-This component will use predicted solar availability to recommend when appliances should operate.
+This component uses predicted solar availability to recommend when appliances should operate.
 
 Example:
 
@@ -100,7 +100,7 @@ The primary optimization objective is:
 
 **Maximize solar self-consumption and reduce dependence on grid electricity.**
 
-Important: Appliance scheduling is a future development phase. The current focus is exclusively on the forecasting model.
+The approved approach trains one Random Forest and one direct PyTorch LSTM per plant. The dashboard uses the selected plant’s LSTM and OR-Tools for a historical simulation.
 
 ---
 
@@ -120,17 +120,15 @@ The current development phase includes:
 8. Model evaluation.
 9. Model comparison.
 10. Prediction analysis.
+11. Plant selector, cached forecasts, evaluation and appliance scheduling.
 
 ## 3.2 Future Development Scope
 
 These features are planned but are not currently implemented or confirmed complete:
 
 - Day-ahead weather forecast integration.
-- Appliance scheduling.
-- Solar self-consumption optimization.
-- Google OR-Tools integration.
-- Streamlit frontend.
-- Model prediction interface.
+- Physical appliance control, battery and background demand modeling.
+
 - Application deployment.
 
 ## 3.3 Features Outside the Agreed Scope
@@ -155,15 +153,15 @@ The agreed technology stack is:
 | Programming language | Python |
 | Data manipulation | Pandas |
 | Numerical operations | NumPy |
-| Data visualization | Matplotlib / Plotly |
+| Data visualization | Matplotlib / Streamlit / Seaborn |
 | Machine learning | Scikit-learn |
 | Deep learning | PyTorch |
 | Random Forest model | RandomForestRegressor |
 | Deep learning model | LSTM |
 | Random Forest serialization | Joblib |
 | PyTorch model serialization | .pth |
-| Future optimization | Google OR-Tools |
-| Future frontend | Streamlit |
+| Optimization | Google OR-Tools |
+| Frontend | Streamlit |
 | Development environment | VS Code / Jupyter Notebook |
 
 Do not introduce another framework without discussing it with the user.
@@ -179,7 +177,9 @@ solar-forecasting/
 │
 ├── dataset/
 │   ├── Plant_1_Generation_Data.csv
-│   └── Plant_1_Weather_Sensor_Data.csv
+│   ├── Plant_1_Weather_Sensor_Data.csv
+│   ├── Plant_2_Generation_Data.csv
+│   └── Plant_2_Weather_Sensor_Data.csv
 │
 ├── models/
 │
@@ -192,7 +192,8 @@ solar-forecasting/
 │   ├── train_rf.py
 │   ├── train_lstm.py
 │   ├── predict.py
-│   └── evaluate.py
+│   ├── evaluate.py
+│   └── scheduler.py
 │
 ├── app.py
 └── requirements.txt
@@ -210,7 +211,7 @@ The original CSV files must not be overwritten during preprocessing.
 
 Stores trained model artifacts.
 
-Expected formats:
+Plant 1 retains its original filenames. Plant 2 uses the same names prefixed with `plant_2_` in the same directory. Each set contains three files.
 - Random Forest: `.joblib` (`models/rf_model.joblib`)
 - LSTM: `.pth` (`models/lstm_model.pth`) + scalers (`models/lstm_scalers.joblib`)
 
@@ -238,13 +239,12 @@ Responsibilities:
 | train_rf.py | Random Forest training |
 | train_lstm.py | PyTorch LSTM training |
 | predict.py | Model prediction |
-| evaluate.py | Model evaluation |
+| evaluate.py | Per-plant evaluation on matching test hours |
+| scheduler.py | Schedule loads against a single 24-hour forecast |
 
 ### app.py
 
-Future Streamlit application entry point.
-
-Do not build the frontend during the current modelling phase unless requested.
+Streamlit entry point. The plant number is a cache key for data, forecast and evaluation. Clear cached data after replacing CSVs or saved models.
 
 ### requirements.txt
 
@@ -284,7 +284,24 @@ Important environment rules:
 
 The project uses the Kaggle Solar Power Generation dataset.
 
-Two CSV files are being used.
+All four CSVs are used in independent runs. The loader checks PLANT_ID before aggregation. Plant 1 generation uses day-first timestamps. Plant 2 generation and both weather files use year-first timestamps with seconds.
+
+| Measurement | Plant 1 | Plant 2 |
+|---|---:|---:|
+| PLANT_ID | 4135001 | 4136001 |
+| Generation rows / weather rows | 68,778 / 3,182 | 67,698 / 3,259 |
+| Inverters / weather sensors | 22 / 1 | 22 / 1 |
+| Generation timestamps / matched | 3,158 / 3,157 | 3,259 / 3,259 |
+| Complete hours / removed | 782 / 34 | 811 / 5 |
+| Continuous groups | 11 | 6 |
+| Forest train / test rows | 580 / 146 | 626 / 157 |
+| LSTM total windows | 435 | 556 |
+| LSTM fit / validation / test | 237 / 46 / 106 | 324 / 62 / 124 |
+| Windows excluded at both boundaries combined | 46 | 46 |
+| Validation starts in June 2020 | 9 at 00:00 | 8 at 08:00 |
+| Full test days in June 2020 | 12–16 | 12–17 |
+
+Sections 7.1 through 17.4 record the original **Plant 1** experiment and shared methodology. Section 17.5 reports Plant 2. Neither site is an external test of the other site’s model.
 
 ## 7.1 Generation Dataset
 
@@ -392,7 +409,7 @@ The AI agent must understand these limitations:
 1. The dataset contains only a short historical period.
 2. It does not cover a complete year.
 3. Seasonal generalization cannot be established.
-4. The data represents one solar plant.
+4. Each model is specific to one solar plant.
 5. Historical weather observations are not weather forecasts.
 6. Actual future irradiation cannot be known at the time of a day-ahead prediction.
 7. The units of recorded power should not be assumed to be kW or MW without verification.
@@ -535,7 +552,7 @@ The final dataset has:
 782 rows × 8 columns
 ```
 
-All retained rows have four generation readings and four weather readings.
+The filter counts four plant totals and four irradiation readings. Some totals may include fewer than 22 inverters.
 
 Important:
 
@@ -631,7 +648,7 @@ They do not prove causality and do not prove that the features are available for
 
 # 11. FEATURE ENGINEERING
 
-Feature engineering is being performed in the notebook.
+Feature engineering is demonstrated in the notebook and implemented in both training modules.
 
 Current modelling DataFrame:
 
@@ -1073,8 +1090,8 @@ Confirmed user decision: **Approach B: Direct 24-hour forecasting** (`WINDOW_SIZ
 - **Chronological leakage-safe split (`SPLIT_TIME = 2020-06-11 21:00:00`):**
   - Sub-train: `237` windows (`2020-05-17 02:00` to `2020-06-08 23:00`)
   - Validation: `46` windows (`2020-06-09 00:00` to `2020-06-11 20:00`)
-  - Test: `106` windows (`target_start >= 2020-06-11 21:00`, covering through `2020-06-17 23:00`)
-  - Excluded straddling windows: `23` (train/test boundary)
+  - Test: `106` windows (`target_start >= 2020-06-11 21:00`, covering through `2020-06-17 05:00`)
+  - Excluded straddling windows: 23 per boundary, 46 total
 - **Scaling:** `StandardScaler` fit on sub-training data only; predictions are inverse-transformed (and clipped `>= 0` for physical non-negativity) before evaluation.
 - **Model (`SolarLSTM`):** 2-layer PyTorch LSTM (`hidden_size=64`, `dropout=0.2`) + Linear/ReLU head (`64 -> 24`), trained on CPU for 80 epochs with Adam (`lr=1e-3`, `weight_decay=1e-4`), best validation MSE `0.0910` (scaled).
 
@@ -1098,9 +1115,26 @@ Confirmed user decision: **Approach B: Direct 24-hour forecasting** (`WINDOW_SIZ
 | LSTM Direct 24h raw (5 full days) | 1403.60 | 2236.74 | 0.9204 | 2210.63 | 3001.37 |
 | LSTM Direct 24h clipped (5 full days) | 1297.00 | 2223.71 | 0.9213 | 2210.63 | 3001.37 |
 
-Across both fair same-date comparisons, Direct 24-hour LSTM outperforms both Random Forest and Persistence on every measured metric.
+For Plant 1 the clipped LSTM leads on both matched comparisons.
 
----
+## 17.5 Plant 2 results
+
+The forest trains from May 16 at 00:00 through June 11 at 10:00. The final 157 eligible hours start June 11 at 11:00 and end June 17 at 23:00. Forest holdout MAE is 1,101.43, RMSE 2,047.85 and R² 0.8512. The LSTM uses the shared June 11 at 21:00 cutoff. Best scaled validation MSE was 0.1380 after model selection over 80 epochs. Each comparison uses targets held out from both models.
+
+| Protocol | Method | MAE | RMSE | R² | WAPE % | Daytime MAE | Daytime RMSE |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 124 windows | Persistence | 1234.39 | 2174.76 | 0.8377 | 26.97 | 2278.87 | 2954.91 |
+| 124 windows | Forest | 1053.65 | 1980.09 | 0.8655 | 23.02 | 1945.20 | 2690.41 |
+| 124 windows | Raw LSTM | 1149.77 | 1956.03 | 0.8687 | 25.12 | 1947.01 | 2647.26 |
+| 124 windows | Clipped LSTM | 1103.52 | 1952.25 | 0.8692 | 24.11 | 1946.97 | 2647.25 |
+| Six full days | Persistence | 1222.14 | 2161.94 | 0.8364 | 27.19 | 2256.26 | 2937.50 |
+| Six full days | Forest | 1032.17 | 1953.45 | 0.8664 | 22.96 | 1905.53 | 2654.21 |
+| Six full days | Raw LSTM | 1269.98 | 2081.36 | 0.8484 | 28.25 | 2109.02 | 2811.60 |
+| Six full days | Clipped LSTM | 1235.38 | 2078.94 | 0.8487 | 27.48 | 2109.02 | 2811.60 |
+
+The forest leads on full days. Across 2,976 overlapping window-hours the forest has lower MAE and the clipped LSTM has lower RMSE. The dashboard retains the direct LSTM forecasting design for both sites. WAPE is total absolute error divided by total absolute actual power, expressed as a percentage. The displayed 100 minus WAPE is floored at zero. It is distinct from R².
+
+Notebook section 13 compares plant profiles and forest errors on June 12–16. The largest Plant 2 forest error on those shared days was 6,817.40 at June 12, 10:00. The reason is unknown.
 
 # 18. CRITICAL: DAY-AHEAD FORECASTING AND DATA LEAKAGE
 
@@ -1219,111 +1253,30 @@ The final model should be selected using measured results, not assumptions about
 
 ---
 
-# 20. FUTURE APPLIANCE SCHEDULING
+# 20. APPLIANCE SCHEDULING
 
-This is a future development phase.
+Google OR-Tools CP-SAT assigns one uninterrupted block per appliance within 24 consecutive hours. Simultaneous operation is allowed. Optional earliest hour and finish deadline use clock hours. Integer power is used for optimization. The objective weights total grid shortfall by 1,000 and adds start indices to favor earlier feasible runs. The standalone example sets a pump deadline of 15. The dashboard leaves it blank.
 
-Do not implement it before the forecasting stage is evaluated and approved.
-
-## 20.1 Intended User Inputs
-
-Potential inputs:
-
-- Appliance name.
-- Appliance power requirement.
-- Required operating duration.
-- Deadline.
-
-Example:
-
-```text
-Appliance: Water Pump
-Required Duration: 2 hours
-Deadline: 3 PM
-```
-
-## 20.2 Scheduling Objective
-
-The main objective:
-
-**Maximize solar self-consumption.**
-
-The system should recommend a feasible operating window based on predicted solar availability.
-
-## 20.3 Planned Technology
-
-Google OR-Tools.
-
-## 20.4 Important Unknowns
-
-The following details have not yet been finalized:
-
-- Whether appliances can be interrupted.
-- Whether multiple appliances can run simultaneously.
-- Whether household load is known.
-- Whether battery storage exists.
-- Exact units of appliance power.
-- Whether hourly or smaller scheduling intervals are required.
-- How to handle insufficient predicted solar generation.
-- Appliance priority rules.
-
-Do not invent these details.
-
-## 20.5 Important Physical Constraint
-
-Solar generation is not automatically equal to surplus solar power.
-
-A realistic self-consumption scheduler may need:
-
-- Solar generation.
-- Household electricity demand.
-- Grid import/export information.
-- Battery information, if applicable.
-
-Do not assume that all generated solar energy is available for a new appliance.
-
----
+Use native AC_POWER units for loads. The simulation assumes the forecast is available to these appliances. Background demand, batteries, tariffs, physical controls and verified unit conversions are outside this model. Coverage measures the fraction of scheduled demand supplied by predicted solar. It cannot establish measured savings.
 
 # 21. CURRENT PROJECT STATUS
 
-| Component | Status |
-|---|---|
-| Dataset loading | Complete |
-| Timestamp parsing | Complete |
-| Generation aggregation | Complete |
-| Weather aggregation | Complete |
-| Dataset merging | Complete |
-| Hourly resampling | Complete |
-| Data cleaning | Complete |
-| EDA | Complete |
-| Feature engineering | Experimental |
-| Random Forest | Initial experiment complete |
-| Persistence baseline | Evaluated |
-| Lag-only Random Forest | Evaluated |
-| RF error analysis | Initial analysis complete |
-| LSTM | Complete (Direct 24h, evaluated & saved) |
-| Fair same-date comparison | Complete (`src/evaluate.py`) |
-| Modular `src/` pipeline (`train_rf.py`, `train_lstm.py`, `evaluate.py`, `predict.py`) | Complete |
-| Weather forecast integration | Not implemented |
-| Appliance scheduling | Ready to begin (pending Section 20.4 constraints) |
-| OR-Tools | Planned (not yet installed in `.venv`) |
-| Streamlit | Planned |
-| Deployment | Not specified |
+Both sites have saved forests, LSTMs and scalers. Data covers May 15 to June 17, 2020. Forecasting uses the latest uninterrupted 24-hour input. Plant 1 ends that input at June 17, 05:00 because only 17 hours follow the gap. Plant 2 uses all of June 17 and forecasts June 18. Positive nighttime predictions can remain after clipping. The dashboard includes forecasts, scheduling and model evaluation. There is no live weather provider or deployment.
 
----
+# 22. REPRODUCING THE PROJECT
 
-# 22. IMMEDIATE NEXT DEVELOPMENT TASK
+Activate the virtual environment and run from the project root. All seven scripts accept `--plant 1` (default) or `--plant 2`. Only the training scripts overwrite the selected plant’s artifacts.
 
-Core forecasting (Random Forest, Direct 24-hour PyTorch LSTM, and fair same-date evaluation) is complete.
+```powershell
+. .venv/Scripts/Activate.ps1
+python src/evaluate.py --plant 1
+python src/evaluate.py --plant 2
+python src/predict.py --plant 2
+python src/scheduler.py --plant 2
+python -m streamlit run app.py
+```
 
-The next task is **Component 2: Appliance Scheduling using Google OR-Tools** (Section 20):
-
-1. Confirm the scheduling constraints in Section 20.4 (interruptibility, simultaneous operation, power units, shortfall handling).
-2. Install `ortools` in `.venv` and add it to `requirements.txt`.
-3. Implement the OR-Tools scheduler consuming the 24-hour `PREDICTED_AC_POWER` forecast from `src/predict.py`.
-4. Verify scheduling behavior on sample appliances and forecasted days.
-
----
+For intentional Plant 2 retraining run `python src/train_rf.py --plant 2` and `python src/train_lstm.py --plant 2`. Re-evaluate after training. Keep model and scalers together. Numerical results can vary with runtime and threading. The recorded Plant 2 run used OMP_NUM_THREADS=2 on CPU.
 
 # 23. AI AGENT WORKFLOW
 
@@ -1411,7 +1364,7 @@ The AI agent is responsible for helping implement the documented project accurat
 
 The main objective is not to generate large amounts of code.
 
-The main objective is to develop a reliable, properly evaluated solar power forecasting model that can later support appliance scheduling.
+The main objective is to develop a reliable, properly evaluated solar power forecasting model that supports appliance scheduling.
 
 The agent must prioritize:
 

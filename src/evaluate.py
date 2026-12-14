@@ -12,18 +12,17 @@ SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from load_data import check_plant, model_path, plant_argument
+from predict import load_lstm
 from preprocessing import preprocess_data  # noqa: E402
 from train_lstm import (  # noqa: E402
     HORIZON,
     LSTM_FEATURES,
-    LSTM_MODEL_PATH,
-    LSTM_SCALERS_PATH,
     SPLIT_TIME,
-    SolarLSTM,
     WINDOW_SIZE,
     build_lstm_windows,
 )
-from train_rf import RF_FEATURES, RF_MODEL_PATH, TARGET_COL, build_rf_dataset  # noqa: E402
+from train_rf import RF_FEATURES, TARGET_COL, build_rf_dataset  # noqa: E402
 
 
 def compute_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray, label: str) -> dict:
@@ -62,21 +61,17 @@ def _build_rf_window_predictions(rf_model, clean_df: pd.DataFrame, meta_test: pd
     return rf_matrix
 
 
-def evaluate_all(clean_df: pd.DataFrame | None = None):
+def evaluate_all(clean_df: pd.DataFrame | None = None, *, plant: int = 1):
     """Evaluate RF and Direct 24h LSTM, including fair same-date comparisons."""
     if clean_df is None:
-        clean_df = preprocess_data()
+        clean_df = preprocess_data(plant)
+    check_plant(plant, clean_df)
 
     # 1. Load models
-    rf_model = joblib.load(RF_MODEL_PATH)
-    checkpoint = torch.load(LSTM_MODEL_PATH, map_location="cpu", weights_only=True)
-    scalers = joblib.load(LSTM_SCALERS_PATH)
+    rf_model = joblib.load(model_path(plant, "rf_model.joblib"))
+    lstm_model, scalers = load_lstm(plant)
 
-    lstm_model = SolarLSTM(**checkpoint["model_config"])
-    lstm_model.load_state_dict(checkpoint["model_state_dict"])
-    lstm_model.eval()
-
-    # 2. Original RF 1-step-ahead test split (146 rows: 2020-06-11 21:00 to 2020-06-17 23:00)
+    # Independent chronological forest test
     rf_df = build_rf_dataset(clean_df)
     X_rf = rf_df[RF_FEATURES]
     y_rf = rf_df[TARGET_COL]
@@ -89,9 +84,11 @@ def evaluate_all(clean_df: pd.DataFrame | None = None):
         compute_regression_metrics(y_rf_test.values, rf_pred_1step, "Random Forest (1-step protocol)"),
     ])
 
-    # 3. Direct 24-hour test windows (106 windows: target_start >= 2020-06-11 21:00)
+    # 3. Direct 24-hour test windows
     X_all, y_all, meta_df = build_lstm_windows(clean_df, WINDOW_SIZE, HORIZON)
-    test_mask = meta_df["target_start"] >= SPLIT_TIME
+    rf_start = rf_df.loc[X_rf_test.index[0], "DATE_TIME"]
+    cutoff = max(SPLIT_TIME, rf_start, scalers["split_time"])
+    test_mask = meta_df["target_start"] >= cutoff
     X_test_raw = X_all[test_mask]
     y_test_raw = y_all[test_mask]
     meta_test = meta_df[test_mask].reset_index(drop=True)
@@ -113,14 +110,14 @@ def evaluate_all(clean_df: pd.DataFrame | None = None):
     y_persist_24h = X_test_raw[:, :, ac_idx]
     y_rf_24h = _build_rf_window_predictions(rf_model, clean_df, meta_test)
 
-    fair_106_df = pd.DataFrame([
+    windows_df = pd.DataFrame([
         compute_regression_metrics(y_test_raw, y_persist_24h, "Persistence (24h)"),
         compute_regression_metrics(y_test_raw, y_rf_24h, "Random Forest (aligned 24h)"),
         compute_regression_metrics(y_test_raw, y_lstm_raw, "LSTM Direct 24h (raw)"),
         compute_regression_metrics(y_test_raw, y_lstm_clipped, "LSTM Direct 24h (clipped >= 0)"),
     ])
 
-    # 4. Non-overlapping full calendar days (00:00 to 23:00): 2020-06-12 through 2020-06-16 (5 days = 120 hours)
+    # 4. Non-overlapping full calendar days (00:00 to 23:00)
     daily_mask = meta_test["target_start"].dt.hour == 0
     y_daily_true = y_test_raw[daily_mask]
     y_daily_persist = y_persist_24h[daily_mask]
@@ -129,24 +126,21 @@ def evaluate_all(clean_df: pd.DataFrame | None = None):
     y_daily_lstm_clipped = y_lstm_clipped[daily_mask]
 
     fair_daily_df = pd.DataFrame([
-        compute_regression_metrics(y_daily_true, y_daily_persist, "Persistence (5 full days)"),
-        compute_regression_metrics(y_daily_true, y_daily_rf, "Random Forest (5 full days)"),
-        compute_regression_metrics(y_daily_true, y_daily_lstm_raw, "LSTM Direct 24h raw (5 full days)"),
-        compute_regression_metrics(y_daily_true, y_daily_lstm_clipped, "LSTM Direct 24h clipped (5 full days)"),
+        compute_regression_metrics(y_daily_true, y_daily_persist, "Persistence (full days)"),
+        compute_regression_metrics(y_daily_true, y_daily_rf, "Random Forest (full days)"),
+        compute_regression_metrics(y_daily_true, y_daily_lstm_raw, "LSTM Direct 24h raw (full days)"),
+        compute_regression_metrics(y_daily_true, y_daily_lstm_clipped, "LSTM Direct 24h clipped (full days)"),
     ])
 
-    print("\n========== PROTOCOL 1: ORIGINAL RF 1-STEP SPLIT (146 ROWS) ==========")
-    print(rf_protocol_df.to_string(index=False))
-
-    print("\n========== FAIR COMPARISON A: ALL 106 TEST WINDOWS (2544 WINDOW-HOURS) ==========")
-    print(fair_106_df.to_string(index=False))
-
-    daily_dates = meta_test.loc[daily_mask, "target_start"].dt.strftime("%Y-%m-%d").tolist()
-    print(f"\n========== FAIR COMPARISON B: {len(daily_dates)} NON-OVERLAPPING FULL DAYS ({', '.join(daily_dates)}) ==========")
-    print(fair_daily_df.to_string(index=False))
-
-    return rf_protocol_df, fair_106_df, fair_daily_df
+    dates = meta_test.loc[daily_mask, "target_start"].dt.strftime("%Y-%m-%d")
+    rf_protocol_df.attrs["title"] = f"Forest holdout | {len(X_rf_test)} hours from {rf_start:%Y-%m-%d %H:%M}"
+    windows_df.attrs["title"] = f"{len(meta_test)} overlapping forecasts | {y_test_raw.size:,} window-hours"
+    fair_daily_df.attrs["title"] = f"{len(dates)} full days | {', '.join(dates)}"
+    for result in (rf_protocol_df, windows_df, fair_daily_df):
+        print(f"Plant {plant} | {result.attrs['title']}")
+        print(result.to_string(index=False))
+    return rf_protocol_df, windows_df, fair_daily_df
 
 
 if __name__ == "__main__":
-    evaluate_all()
+    evaluate_all(plant=plant_argument())
