@@ -27,16 +27,23 @@ from train_rf import RF_FEATURES, RF_MODEL_PATH, TARGET_COL, build_rf_dataset  #
 
 
 def compute_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray, label: str) -> dict:
-    """Compute overall and daytime (y_true > 0) MAE, RMSE, and R2."""
+    """Compute overall and daytime (y_true > 0) MAE, RMSE, R2, and WAPE-based accuracy %."""
     yt = np.asarray(y_true).ravel()
     yh = np.asarray(y_pred).ravel()
     day_mask = yt > 0
 
+    mae = float(mean_absolute_error(yt, yh))
+    total_actual = float(np.sum(np.abs(yt)))
+    wape_pct = (100.0 * float(np.sum(np.abs(yt - yh))) / total_actual) if total_actual > 0 else 0.0
+    accuracy_pct = max(0.0, 100.0 - wape_pct)
+
     return {
         "Model": label,
-        "Overall MAE": round(float(mean_absolute_error(yt, yh)), 2),
+        "Overall MAE": round(mae, 2),
         "Overall RMSE": round(float(np.sqrt(mean_squared_error(yt, yh))), 2),
         "Overall R2": round(float(r2_score(yt, yh)), 4),
+        "WAPE (%)": round(wape_pct, 2),
+        "Accuracy (100-WAPE %)": round(accuracy_pct, 2),
         "Daytime MAE": round(float(mean_absolute_error(yt[day_mask], yh[day_mask])), 2),
         "Daytime RMSE": round(float(np.sqrt(mean_squared_error(yt[day_mask], yh[day_mask]))), 2),
     }
