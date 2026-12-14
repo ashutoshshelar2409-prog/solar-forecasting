@@ -10,10 +10,10 @@ SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from evaluate import evaluate_all  # noqa: E402
-from predict import predict_lstm_next_24h  # noqa: E402
-from preprocessing import preprocess_data  # noqa: E402
-from scheduler import Appliance, schedule_appliances  # noqa: E402
+from src.evaluate import evaluate_all  # noqa: E402
+from src.predict import predict_lstm_next_24h  # noqa: E402
+from src.preprocessing import preprocess_data  # noqa: E402
+from src.scheduler import Appliance, schedule_appliances  # noqa: E402
 
 
 st.set_page_config(
@@ -86,7 +86,7 @@ def main():
                     "Power": 4000,
                     "Duration (h)": 2,
                     "Earliest Hour": None,
-                    "Deadline Hour": 15,
+                    # "Deadline f": 15,
                 },
                 {
                     "Name": "EV Charger",
