@@ -1,0 +1,10 @@
+private/
+*.local.*
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.log
+*.bak
+bundles/
